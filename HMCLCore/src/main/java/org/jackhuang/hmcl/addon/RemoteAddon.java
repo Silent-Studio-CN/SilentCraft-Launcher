@@ -56,10 +56,12 @@ public record RemoteAddon(String slug, String author, String title, String descr
 
         private final @Nullable String id;
 
+        /// The specific dependency version pinned by the requiring addon, if any.
         private final @Nullable String versionId;
 
         private transient RemoteAddon remoteAddon = null;
 
+        /// Creates a dependency relationship.
         private Dependency(DependencyType type, @Nullable Source source, @Nullable String id,
                            @Nullable String versionId) {
             this.type = type;
@@ -72,6 +74,7 @@ public record RemoteAddon(String slug, String author, String title, String descr
             return ofGeneral(type, source, id, null);
         }
 
+        /// Creates a dependency relationship that may pin a specific version.
         public static Dependency ofGeneral(DependencyType type, Source source, String id,
                                            @Nullable String versionId) {
             if (type == DependencyType.BROKEN) {
@@ -128,8 +131,7 @@ public record RemoteAddon(String slug, String author, String title, String descr
 
             if (type != that.type) return false;
             if (source != that.source) return false;
-            if (!id.equals(that.id)) return false;
-            return java.util.Objects.equals(versionId, that.versionId);
+            return id.equals(that.id);
         }
 
         @Override
@@ -137,7 +139,6 @@ public record RemoteAddon(String slug, String author, String title, String descr
             int result = type.hashCode();
             result = 31 * result + source.hashCode();
             result = 31 * result + id.hashCode();
-            result = 31 * result + java.util.Objects.hashCode(versionId);
             return result;
         }
     }

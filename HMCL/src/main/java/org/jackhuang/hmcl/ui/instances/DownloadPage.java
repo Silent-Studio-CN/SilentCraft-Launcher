@@ -63,13 +63,15 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
     private @Nullable RemoteAddon pendingMod;
     private @Nullable RemoteAddon.Version pendingVersion;
 
-    /// Version ID pinned by the mod that opened this page as a dependency.
+    /// The version ID pinned by the mod that opened this page as a dependency, if any.
     private final @Nullable String preferredVersionId;
 
+    /// Creates a download page for the given addon.
     public DownloadPage(DownloadListPage page, RemoteAddon addon, HMCLGameInstance.Optional instanceReference, @Nullable DownloadCallback callback) {
         this(page, addon, instanceReference, callback, null);
     }
 
+    /// Creates a download page, optionally preferring a version pinned by the requiring dependency.
     public DownloadPage(DownloadListPage page, RemoteAddon addon, HMCLGameInstance.Optional instanceReference,
                         @Nullable DownloadCallback callback, @Nullable String preferredVersionId) {
         this.page = page;
@@ -172,16 +174,35 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
         for (String gameVersion : classifiedVersions.keys()) {
             List<RemoteAddon.Version> versionList = classifiedVersions.get(gameVersion);
             versionList.sort(Comparator.comparing(RemoteAddon.Version::datePublished).reversed());
-            if (preferredVersionId != null) {
-                for (int i = 1; i < versionList.size(); i++) {
-                    if (preferredVersionId.equals(versionList.get(i).versionId())) {
-                        Collections.swap(versionList, 0, i);
-                        break;
-                    }
-                }
-            }
         }
         return classifiedVersions;
+    }
+
+    /// Returns whether the version supports at least one of the given mod loaders.
+    private static boolean supportsAnyLoader(RemoteAddon.Version version, Set<ModLoaderType> targetLoaders) {
+        for (AddonLoader loader : version.loaders()) {
+            if (loader.type() instanceof ModLoaderType modLoaderType && targetLoaders.contains(modLoaderType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Returns the version pinned by the requiring dependency when it is available and compatible
+    /// with the instance's mod loaders, or null when the default recommendation should apply.
+    private @Nullable RemoteAddon.Version findPreferredVersion(List<RemoteAddon.Version> addonVersions,
+                                                                 Set<ModLoaderType> targetLoaders) {
+        if (preferredVersionId == null) {
+            return null;
+        }
+
+        for (RemoteAddon.Version version : addonVersions) {
+            if (preferredVersionId.equals(version.versionId())
+                    && (type != RemoteAddon.Type.MOD || supportsAnyLoader(version, targetLoaders))) {
+                return version;
+            }
+        }
+        return null;
     }
 
     public RemoteAddon getAddon() {
@@ -337,26 +358,21 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
                             List<RemoteAddon.Version> addonVersions = control.versions.get(gameVersion);
                             if (addonVersions != null && !addonVersions.isEmpty()) {
                                 Set<ModLoaderType> targetLoaders = instance.getModLoaders();
-
-                                resolve:
-                                for (RemoteAddon.Version addonVersion : addonVersions) {
-                                    if (getSkinnable().type == RemoteAddon.Type.MOD) {
-                                        for (AddonLoader loader : addonVersion.loaders()) {
-                                            if (loader.type() instanceof ModLoaderType modLoaderType && targetLoaders.contains(modLoaderType)) {
-                                                list.getContent().addAll(
-                                                        ComponentList.createComponentListTitle(i18n("addon.download.recommend", gameVersion)),
-                                                        new AddonItem(control.addon, addonVersion, control)
-                                                );
-                                                break resolve;
-                                            }
+                                RemoteAddon.Version recommended = control.findPreferredVersion(addonVersions, targetLoaders);
+                                if (recommended == null) {
+                                    for (RemoteAddon.Version addonVersion : addonVersions) {
+                                        if (control.type != RemoteAddon.Type.MOD
+                                                || supportsAnyLoader(addonVersion, targetLoaders)) {
+                                            recommended = addonVersion;
+                                            break;
                                         }
-                                    } else {
-                                        list.getContent().addAll(
-                                                ComponentList.createComponentListTitle(i18n("addon.download.recommend", gameVersion)),
-                                                new AddonItem(control.addon, addonVersion, control)
-                                        );
-                                        break;
                                     }
+                                }
+                                if (recommended != null) {
+                                    list.getContent().addAll(
+                                            ComponentList.createComponentListTitle(i18n("addon.download.recommend", gameVersion)),
+                                            new AddonItem(control.addon, recommended, control)
+                                    );
                                 }
                             }
                         }
