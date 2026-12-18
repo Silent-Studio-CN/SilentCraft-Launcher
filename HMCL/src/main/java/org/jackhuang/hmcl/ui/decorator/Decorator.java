@@ -246,6 +246,9 @@ public final class Decorator {
     /// Reapplies the corner shape when the rounded-corner setting changes.
     private final InvalidationListener windowRoundedListener = observable -> stageDecorationListener.invalidated(observable);
 
+    /// Reapplies the outer shadow when the shadow setting changes.
+    private final InvalidationListener windowShadowListener = observable -> stageDecorationListener.invalidated(observable);
+
     /// The direction used by the next title-bar transition.
     private Navigation.NavigationDirection navigationDirection = Navigation.NavigationDirection.START;
 
@@ -266,6 +269,7 @@ public final class Decorator {
         shadowContainer.getChildren().setAll(mainWindowPane);
         root.setCacheHint(CacheHint.SCALE);
         SettingsManager.settings().windowRoundedProperty().addListener(windowRoundedListener);
+        SettingsManager.settings().windowShadowProperty().addListener(windowShadowListener);
         root.setPickOnBounds(true);
         root.setBackground(new Background(new BackgroundFill(Color.TRANSPARENT, null, null)));
         root.getChildren().setAll(shadowContainer);
@@ -326,13 +330,16 @@ public final class Decorator {
     ///
     /// @param edgeToEdge whether the attached stage is maximized under [WindowState]'s policy or full-screen
     private void updateWindowDecoration(boolean edgeToEdge) {
-        boolean customDecoration = !nativeDecorationEnabled && !edgeToEdge;
-        this.customDecoration = customDecoration;
+        boolean custom = !nativeDecorationEnabled && !edgeToEdge;
+        boolean rounded = custom && SettingsManager.settings().windowRoundedProperty().get();
+        // Square windows use the compact, shadowless frame. The shadow
+        // setting only applies to the rounded custom frame.
+        boolean shadow = rounded && SettingsManager.settings().windowShadowProperty().get();
+        this.customDecoration = shadow;
         applyWindowPadding();
-        shadowContainer.setEffect(customDecoration
+        shadowContainer.setEffect(shadow
                 && SystemInfo.CURRENT_OS != OperatingSystem.WINDOWS ? windowShadow : null);
-        mainWindowPane.setWindowCornersRounded(customDecoration
-                && SettingsManager.settings().windowRoundedProperty().get());
+        mainWindowPane.setWindowCornersRounded(rounded);
     }
 
     /// Whether the current window state uses custom shadows.

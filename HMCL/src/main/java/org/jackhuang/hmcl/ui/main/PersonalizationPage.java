@@ -1152,6 +1152,13 @@ public class PersonalizationPage extends StackPane {
         FXUtils.onChange(windowRoundedButton.selectedProperty(), value -> settings().windowRoundedProperty().set(value));
         themeAppearanceList.getContent().add(windowRoundedButton);
 
+        LineSwitch windowShadowButton = new LineSwitch();
+        windowShadowButton.setTitle(i18n("settings.launcher.window_shadow"));
+        windowShadowButton.setSubtitle(i18n("settings.launcher.window_shadow.description"));
+        windowShadowButton.setSelected(settings().windowShadowProperty().get());
+        FXUtils.onChange(windowShadowButton.selectedProperty(), value -> settings().windowShadowProperty().set(value));
+        themeAppearanceList.getContent().add(windowShadowButton);
+
         content.getChildren().addAll(
                 ComponentList.createComponentListTitle(i18n("settings.launcher.appearance")),
                 themeAppearanceList,

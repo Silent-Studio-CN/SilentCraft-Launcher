@@ -343,6 +343,15 @@ public final class LauncherSettings extends ObservableSetting implements JsonSch
         return windowRounded;
     }
 
+    /// Whether the rounded custom window displays an outer shadow.
+    @SerializedName("windowShadow")
+    private final BooleanProperty windowShadow = new SimpleBooleanProperty(true);
+
+    /// Returns the window shadow property.
+    public BooleanProperty windowShadowProperty() {
+        return windowShadow;
+    }
+
     // Background source
 
     /// The launcher background source type.
