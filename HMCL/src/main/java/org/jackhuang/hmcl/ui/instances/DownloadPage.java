@@ -63,7 +63,15 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
     private @Nullable RemoteAddon pendingMod;
     private @Nullable RemoteAddon.Version pendingVersion;
 
+    /// Version ID pinned by the mod that opened this page as a dependency.
+    private final @Nullable String preferredVersionId;
+
     public DownloadPage(DownloadListPage page, RemoteAddon addon, HMCLGameInstance.Optional instanceReference, @Nullable DownloadCallback callback) {
+        this(page, addon, instanceReference, callback, null);
+    }
+
+    public DownloadPage(DownloadListPage page, RemoteAddon addon, HMCLGameInstance.Optional instanceReference,
+                        @Nullable DownloadCallback callback, @Nullable String preferredVersionId) {
         this.page = page;
         this.repository = page.repository;
         this.addon = addon;
@@ -72,6 +80,7 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
         this.mod = registry != null ? registry.getInfoByCurseForgeId(addon.slug()) : null;
         this.instanceReference = instanceReference;
         this.callback = callback;
+        this.preferredVersionId = preferredVersionId;
         loadAddonVersions();
 
         this.state.set(State.fromTitle(addon.title()));
@@ -163,6 +172,14 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
         for (String gameVersion : classifiedVersions.keys()) {
             List<RemoteAddon.Version> versionList = classifiedVersions.get(gameVersion);
             versionList.sort(Comparator.comparing(RemoteAddon.Version::datePublished).reversed());
+            if (preferredVersionId != null) {
+                for (int i = 1; i < versionList.size(); i++) {
+                    if (preferredVersionId.equals(versionList.get(i).versionId())) {
+                        Collections.swap(versionList, 0, i);
+                        break;
+                    }
+                }
+            }
         }
         return classifiedVersions;
     }
@@ -436,7 +453,8 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
         /// Creates a dependency row that opens a nested version dialog.
         DependencyAddonItem(DownloadListPage page, DownloadPage selfPage,
                             RemoteAddon addon, HMCLGameInstance.Optional instanceReference,
-                            RemoteAddon parentMod, RemoteAddon.Version parentVersion) {
+                            RemoteAddon parentMod, RemoteAddon.Version parentVersion,
+                            @Nullable String preferredVersionId) {
             this.addon = addon;
 
             container.setPadding(new Insets(10, 24, 10, 24));
@@ -459,7 +477,7 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
                 selfPage.pendingMod = parentMod;
                 selfPage.pendingVersion = parentVersion;
                 fireEvent(new DialogCloseEvent());
-                Controllers.navigate(new DownloadPage(page, addon, instanceReference, callback));
+                Controllers.navigate(new DownloadPage(page, addon, instanceReference, callback, preferredVersionId));
             });
             @Nullable AddonProjectInfoRegistry<?> registry = AddonProjectInfoRegistry.getByAddonType(type);
             @Nullable AddonProjectInfo mod = registry != null ? registry.getInfoByCurseForgeId(addon.slug()) : null;
@@ -716,7 +734,7 @@ public class DownloadPage extends Control implements DecoratorPage, PageAware {
                                     return;
                                 }
                                 DependencyAddonItem dependencyAddonItem = new DependencyAddonItem(selfPage.page, selfPage, dep,
-                                        selfPage.instanceReference, parentMod, parentVersion);
+                                        selfPage.instanceReference, parentMod, parentVersion, dependency.getVersionId());
                                 var listener = FXUtils.onWeakChangeAndOperate(dependenciesList.widthProperty(), d -> FXUtils.setLimitWidth(dependencyAddonItem, d.doubleValue()));
                                 dependencyAddonItem.getProperties().put("DependencyAddonItem.width", listener);
                                 dependencies.get(dependency.getType()).value().add(dependencyAddonItem);

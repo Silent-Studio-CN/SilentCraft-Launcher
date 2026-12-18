@@ -56,25 +56,34 @@ public record RemoteAddon(String slug, String author, String title, String descr
 
         private final @Nullable String id;
 
+        private final @Nullable String versionId;
+
         private transient RemoteAddon remoteAddon = null;
 
-        private Dependency(DependencyType type, @Nullable Source source, @Nullable String id) {
+        private Dependency(DependencyType type, @Nullable Source source, @Nullable String id,
+                           @Nullable String versionId) {
             this.type = type;
             this.source = source;
             this.id = id;
+            this.versionId = versionId;
         }
 
         public static Dependency ofGeneral(DependencyType type, Source source, String id) {
+            return ofGeneral(type, source, id, null);
+        }
+
+        public static Dependency ofGeneral(DependencyType type, Source source, String id,
+                                           @Nullable String versionId) {
             if (type == DependencyType.BROKEN) {
                 return ofBroken();
             } else {
-                return new Dependency(type, source, id);
+                return new Dependency(type, source, id, versionId);
             }
         }
 
         public static Dependency ofBroken() {
             if (BROKEN_DEPENDENCY == null) {
-                BROKEN_DEPENDENCY = new Dependency(DependencyType.BROKEN, null, null);
+                BROKEN_DEPENDENCY = new Dependency(DependencyType.BROKEN, null, null, null);
             }
             return BROKEN_DEPENDENCY;
         }
@@ -91,6 +100,12 @@ public record RemoteAddon(String slug, String author, String title, String descr
         @Nullable
         public String getId() {
             return this.id;
+        }
+
+        /// The exact version pinned by the dependency metadata, if any.
+        @Nullable
+        public String getVersionId() {
+            return this.versionId;
         }
 
         public RemoteAddon load(DownloadProvider downloadProvider) throws IOException {
@@ -113,7 +128,8 @@ public record RemoteAddon(String slug, String author, String title, String descr
 
             if (type != that.type) return false;
             if (source != that.source) return false;
-            return id.equals(that.id);
+            if (!id.equals(that.id)) return false;
+            return java.util.Objects.equals(versionId, that.versionId);
         }
 
         @Override
@@ -121,6 +137,7 @@ public record RemoteAddon(String slug, String author, String title, String descr
             int result = type.hashCode();
             result = 31 * result + source.hashCode();
             result = 31 * result + id.hashCode();
+            result = 31 * result + java.util.Objects.hashCode(versionId);
             return result;
         }
     }
