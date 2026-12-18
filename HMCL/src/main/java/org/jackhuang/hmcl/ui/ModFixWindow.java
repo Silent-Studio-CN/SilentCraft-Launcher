@@ -57,7 +57,9 @@ public final class ModFixWindow {
                         mismatch.required(), mismatch.current()));
         detail.setWrapText(true);
         detail.setStyle("-fx-text-fill: -monet-on-surface;");
-        Label fix = new Label(i18n("game.mod_mismatch.fix", mismatch.fixTarget()));
+        Label fix = new Label(mismatch.conflicts()
+                ? i18n("game.mod_mismatch.conflict_fix", mismatch.fixTarget())
+                : i18n("game.mod_mismatch.fix", mismatch.fixTarget()));
         fix.setWrapText(true);
         fix.setStyle("-fx-text-fill: -monet-on-surface;");
 
