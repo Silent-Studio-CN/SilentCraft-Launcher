@@ -208,7 +208,7 @@ public class DownloadPage extends DecoratorAnimatedPage implements DecoratorPage
             Controllers.taskDialog(Task.composeAsync(() -> {
                 String sha256 = file.file().hashes() != null
                         ? file.file().hashes().get("sha256") : null;
-                var task = new SilentStudioDownloadTask(file.file().url(), dest, 0, sha256);
+                var task = new SilentStudioDownloadTask(downloadProvider.getDownloadCandidates(file.file().url()), dest, 0, sha256);
                 task.setName(file.name());
                 return task;
             }).whenComplete(Schedulers.javafx(), exception -> {

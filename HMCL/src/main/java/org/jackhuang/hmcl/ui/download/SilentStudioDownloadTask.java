@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-HMCL
 package org.jackhuang.hmcl.ui.download;
 
+import org.jackhuang.hmcl.download.DownloadCandidate;
+import org.jackhuang.hmcl.download.DownloadCandidates;
 import org.jackhuang.hmcl.task.FetchTask;
 import org.jackhuang.hmcl.task.Task;
 import org.jetbrains.annotations.Nullable;
@@ -18,6 +20,9 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -32,16 +37,33 @@ public final class SilentStudioDownloadTask extends Task<Void> {
     private static final long SMALL_FILE = 1024L * 1024;
     private static final long MEDIUM_FILE = 8L * 1024 * 1024;
 
-    private final String url;
+    private final List<String> urls;
+    private volatile String url;
     private final Path target;
     private final long size;
     private final @Nullable String sha256;
     private final long limitBytesPerSecond;
     private long throttleStartNanos;
     private long throttledBytes;
+    private final Set<HttpURLConnection> activeConnections = ConcurrentHashMap.newKeySet();
+    private final Set<Thread> activeWorkers = ConcurrentHashMap.newKeySet();
+    private volatile boolean executionFinished;
 
     public SilentStudioDownloadTask(String url, Path target, long size, @Nullable String sha256) {
-        this.url = url;
+        this(List.of(url), target, size, sha256);
+    }
+
+    public SilentStudioDownloadTask(DownloadCandidates candidates, Path target, long size, @Nullable String sha256) {
+        this(candidates.getCandidates().stream().map(DownloadCandidate::displayUrl).toList(),
+                target, size, sha256);
+    }
+
+    private SilentStudioDownloadTask(List<String> urls, Path target, long size, @Nullable String sha256) {
+        if (urls.isEmpty()) {
+            throw new IllegalArgumentException("No download URLs");
+        }
+        this.urls = List.copyOf(urls);
+        this.url = this.urls.get(0);
         this.target = target;
         this.size = size;
         this.sha256 = sha256;
@@ -50,11 +72,43 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         setName(target.getFileName().toString());
     }
 
+    /// Polls the task cancellation flag and aborts blocked HTTP reads promptly.
+    private Thread startCancelWatchdog() {
+        Thread watchdog = new Thread(() -> {
+            while (!executionFinished && !Thread.currentThread().isInterrupted()) {
+                if (isCancelled()) {
+                    for (HttpURLConnection connection : activeConnections) {
+                        try {
+                            connection.disconnect();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    for (Thread worker : activeWorkers) {
+                        worker.interrupt();
+                    }
+                    return;
+                }
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "silent-download-cancel-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+        return watchdog;
+    }
+
     @Override
     public void execute() throws Exception {
         long startedNanos = System.nanoTime();
+        checkCancelled();
         Files.createDirectories(target.getParent());
         throttleStartNanos = System.nanoTime();
+        executionFinished = false;
+        Thread cancelWatchdog = startCancelWatchdog();
 
         Path temp = target.resolveSibling(target.getFileName() + ".download");
         boolean success = false;
@@ -63,7 +117,7 @@ public final class SilentStudioDownloadTask extends Task<Void> {
             long total = size > 0 ? size : contentLength(url);
 
             if (total <= 0 || total < SMALL_FILE) {
-                downloadWhole(url, temp);
+                downloadWhole(temp);
                 verify(temp);
                 Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 success = true;
@@ -81,13 +135,15 @@ public final class SilentStudioDownloadTask extends Task<Void> {
                 } catch (java.util.concurrent.CancellationException e) {
                     throw e;
                 } catch (IOException e) {
-                    downloadWhole(url, temp);
+                    checkCancelled();
+                    downloadWhole(temp);
                 }
 
+                checkCancelled();
                 if (!Files.exists(temp)) {
                     try (OutputStream out = Files.newOutputStream(temp)) {
                         for (Path part : parts) {
-                            Files.copy(part, out);
+                            copyPart(part, out);
                         }
                     }
                 }
@@ -105,6 +161,8 @@ public final class SilentStudioDownloadTask extends Task<Void> {
             cancelled = true;
             throw e;
         } finally {
+            executionFinished = true;
+            cancelWatchdog.interrupt();
             Files.deleteIfExists(temp);
             try {
                 long elapsedMillis = (System.nanoTime() - startedNanos) / 1_000_000L;
@@ -176,6 +234,7 @@ public final class SilentStudioDownloadTask extends Task<Void> {
             for (Future<?> future : futures) {
                 future.get();
             }
+            checkCancelled();
         } catch (java.util.concurrent.CancellationException e) {
             for (Future<?> future : futures) {
                 future.cancel(true);
@@ -184,6 +243,9 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         } catch (Exception e) {
             for (Future<?> future : futures) {
                 future.cancel(true);
+            }
+            if (isCancelled()) {
+                throw new CancellationException("Download cancelled");
             }
             Throwable cause = e.getCause();
             if (cause instanceof java.util.concurrent.CancellationException cancellation) {
@@ -205,8 +267,11 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         connection.setRequestProperty("Range", "bytes=" + start + "-" + end);
         connection.setRequestProperty("User-Agent", "HMCL/3.18");
         connection.setInstanceFollowRedirects(true);
+        activeConnections.add(connection);
+        activeWorkers.add(Thread.currentThread());
 
         try {
+            checkCancelled();
             int code = connection.getResponseCode();
             if (code != HttpURLConnection.HTTP_PARTIAL) {
                 throw new IOException("服务器不支持分段下载: HTTP " + code);
@@ -224,42 +289,80 @@ public final class SilentStudioDownloadTask extends Task<Void> {
                 }
             }
         } finally {
+            activeWorkers.remove(Thread.currentThread());
+            activeConnections.remove(connection);
             connection.disconnect();
         }
     }
 
     /// Reads Content-Length for servers that support range requests.
-    private static long contentLength(String url) {
+    private long contentLength(String url) {
+        HttpURLConnection connection = null;
         try {
-            HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+            checkCancelled();
+            connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setRequestMethod("HEAD");
             connection.setConnectTimeout(8000);
             connection.setReadTimeout(8000);
+            activeConnections.add(connection);
             long length = connection.getContentLengthLong();
-            connection.disconnect();
+            checkCancelled();
             return length;
+        } catch (CancellationException e) {
+            throw e;
         } catch (Exception e) {
             return -1;
+        } finally {
+            if (connection != null) {
+                activeConnections.remove(connection);
+                connection.disconnect();
+            }
         }
     }
 
+    /// Tries every candidate URL in order before failing the task.
+    private void downloadWhole(Path target) throws IOException {
+        IOException last = null;
+        for (String candidate : urls) {
+            checkCancelled();
+            try {
+                downloadWhole(candidate, target);
+                return;
+            } catch (CancellationException e) {
+                throw e;
+            } catch (IOException e) {
+                last = e;
+                LOG.warning("SilentEngine candidate failed: " + candidate, e);
+            }
+        }
+        throw last != null ? last : new IOException("No download URL succeeded");
+    }
+
     private void downloadWhole(String url, Path target) throws IOException {
+        checkCancelled();
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(30_000);
         connection.setReadTimeout(60_000);
         connection.setRequestProperty("User-Agent", "HMCL/3.18");
         connection.setInstanceFollowRedirects(true);
+        activeConnections.add(connection);
+        activeWorkers.add(Thread.currentThread());
 
-        try (InputStream in = connection.getInputStream();
-             OutputStream out = Files.newOutputStream(target)) {
-            byte[] buffer = new byte[128 * 1024];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                checkCancelled();
-                out.write(buffer, 0, read);
-                throttle(read);
+        try {
+            checkCancelled();
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = Files.newOutputStream(target)) {
+                byte[] buffer = new byte[128 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    checkCancelled();
+                    out.write(buffer, 0, read);
+                    throttle(read);
+                }
             }
         } finally {
+            activeWorkers.remove(Thread.currentThread());
+            activeConnections.remove(connection);
             connection.disconnect();
         }
     }
@@ -280,11 +383,28 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         long expectedNanos = throttledBytes * 1_000_000_000L / limitBytesPerSecond;
         long actualNanos = System.nanoTime() - throttleStartNanos;
         long sleepNanos = expectedNanos - actualNanos;
-        if (sleepNanos > 0) {
+        while (sleepNanos > 0) {
+            checkCancelled();
+            long chunk = Math.min(sleepNanos, 50_000_000L);
             try {
-                Thread.sleep(sleepNanos / 1_000_000L, (int) (sleepNanos % 1_000_000L));
+                Thread.sleep(chunk / 1_000_000L, (int) (chunk % 1_000_000L));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                checkCancelled();
+                return;
+            }
+            sleepNanos -= chunk;
+        }
+    }
+
+    /// Copies one range part while remaining responsive to cancellation.
+    private void copyPart(Path part, OutputStream out) throws IOException {
+        try (InputStream in = Files.newInputStream(part)) {
+            byte[] buffer = new byte[128 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                checkCancelled();
+                out.write(buffer, 0, read);
             }
         }
     }
@@ -300,6 +420,7 @@ public final class SilentStudioDownloadTask extends Task<Void> {
                 byte[] buffer = new byte[128 * 1024];
                 int read;
                 while ((read = in.read(buffer)) > 0) {
+                    checkCancelled();
                     digest.update(buffer, 0, read);
                 }
             }
