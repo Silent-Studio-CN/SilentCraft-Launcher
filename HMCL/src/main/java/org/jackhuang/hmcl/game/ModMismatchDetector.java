@@ -31,11 +31,24 @@ public final class ModMismatchDetector {
             "Mod ID: '([^']+)', Requested by: '([^']+)', Expected range: (?:\\[)?'?([^'\\],]+)'?.*?Actual version: '([^']+)'",
             Pattern.DOTALL);
 
+    /// Matches Fabric Loader 0.15+ "NEG_HARD_DEP sodium ... {breaks iris @ [<=1.11.4]}".
+    private static final Pattern FABRIC_BREAKS = Pattern.compile(
+            "NEG_HARD_DEP\\s+(?<mod>\\S+)\\s+\\S+\\s+\\{breaks\\s+(?<dependency>[\\w-]+)\\s+@\\s+\\[(?<range>[^\\]]+)]");
+
     private ModMismatchDetector() {
     }
 
     /// Returns a mismatch description when both lines are present, otherwise null.
     public static @Nullable Mismatch detect(String text) {
+        Matcher fabricBreak = FABRIC_BREAKS.matcher(text);
+        if (fabricBreak.find()) {
+            String mod = fabricBreak.group("mod");
+            String dependency = fabricBreak.group("dependency");
+            String range = fabricBreak.group("range").trim();
+            String current = fabricDependencyVersion(text, dependency);
+            return new Mismatch(mod, dependency, range, current, true);
+        }
+
         Matcher report = CRASH_REPORT.matcher(text);
         if (report.find()) {
             String expected = report.group(3).replaceAll("^[\\[']+", "").replaceAll("[\\]']+$", "");
@@ -51,6 +64,23 @@ public final class ModMismatchDetector {
             return null;
         }
         return new Mismatch(requires.group(1), requires.group(2), requires.group(3), current.group(2));
+    }
+
+    /// Finds the installed version named in Fabric's root-mod or fix line.
+    private static String fabricDependencyVersion(String text, String dependency) {
+        Matcher root = Pattern.compile("ROOT_FORCELOAD_SINGLE\\s+" + Pattern.quote(dependency) + "\\s+(\\S+)")
+                .matcher(text);
+        if (root.find()) {
+            String version = root.group(1);
+            return version.endsWith("]") ? version.substring(0, version.length() - 1) : version;
+        }
+        Matcher fix = Pattern.compile("remove\\s+\\[\\s*" + Pattern.quote(dependency) + "\\s+(\\S+)")
+                .matcher(text);
+        if (fix.find()) {
+            String version = fix.group(1);
+            return version.endsWith("]") ? version.substring(0, version.length() - 1) : version;
+        }
+        return "";
     }
 
     /// Shows the mismatch dialog.
@@ -97,17 +127,26 @@ public final class ModMismatchDetector {
         return detect(text.toString());
     }
 
-    /// Installs a known fix, or opens Modrinth for an unknown mod.
+    /// Installs a known fix, or opens Modrinth for the mod that should be updated.
     public static void installFix(HMCLGameInstance instance, Mismatch mismatch) {
-        if (mismatch.mod().toLowerCase(java.util.Locale.ROOT).contains("neoloadingvulkanfix")) {
+        if (mismatch.fixTarget().toLowerCase(java.util.Locale.ROOT).contains("neoloadingvulkanfix")) {
             org.jackhuang.hmcl.ui.VulkanErrorDialog.installLatest(instance);
         } else {
             FXUtils.openLink("https://modrinth.com/mods?q="
-                    + java.net.URLEncoder.encode(mismatch.mod(), java.nio.charset.StandardCharsets.UTF_8));
+                    + java.net.URLEncoder.encode(mismatch.fixTarget(), java.nio.charset.StandardCharsets.UTF_8));
         }
     }
 
     /// One detected mod dependency mismatch.
-    public record Mismatch(String mod, String dependency, String required, String current) {
+    public record Mismatch(String mod, String dependency, String required, String current,
+                           boolean conflicts) {
+        public Mismatch(String mod, String dependency, String required, String current) {
+            this(mod, dependency, required, current, false);
+        }
+
+        /// The mod whose jar should be updated or removed to resolve the problem.
+        public String fixTarget() {
+            return conflicts ? dependency : mod;
+        }
     }
 }

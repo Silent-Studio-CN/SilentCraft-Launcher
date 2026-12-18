@@ -51,7 +51,13 @@ public final class ModFixWindow {
 
         Label detection = new Label(i18n("game.mod_mismatch.detected"));
         detection.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
-        Label fix = new Label(i18n("game.mod_mismatch.fix", mismatch.mod()));
+        Label detail = new Label(mismatch.conflicts()
+                ? i18n("game.mod_mismatch.conflict", mismatch.mod(), mismatch.dependency(),
+                        mismatch.required(), mismatch.current())
+                : i18n("game.mod_mismatch.message", mismatch.mod(), mismatch.dependency(),
+                        mismatch.required(), mismatch.current()));
+        detail.setWrapText(true);
+        Label fix = new Label(i18n("game.mod_mismatch.fix", mismatch.fixTarget()));
         fix.setWrapText(true);
 
         JFXButton install = FXUtils.newRaisedButton(i18n("game.mod_mismatch.install"));
@@ -83,7 +89,7 @@ public final class ModFixWindow {
                 if (Files.isDirectory(mods)) {
                     try (var stream = Files.list(mods)) {
                         for (Path file : stream.filter(path -> path.getFileName().toString()
-                                .toLowerCase(java.util.Locale.ROOT).contains(mismatch.mod().toLowerCase(java.util.Locale.ROOT)))
+                                .toLowerCase(java.util.Locale.ROOT).contains(mismatch.fixTarget().toLowerCase(java.util.Locale.ROOT)))
                                 .toList()) {
                             Files.deleteIfExists(file);
                         }
@@ -102,7 +108,7 @@ public final class ModFixWindow {
         close.setStyle("-fx-background-color: -monet-surface-variant; -fx-text-fill: -monet-on-surface;");
         close.setOnAction(event -> panel.close());
 
-        VBox body = new VBox(12, detection, fix, install, remove, close);
+        VBox body = new VBox(12, detection, detail, fix, install, remove, close);
         body.setPadding(new Insets(16));
         body.setStyle("-fx-background-color: -monet-surface; -fx-background-radius: 0 0 10 10;");
         VBox.setVgrow(fix, Priority.ALWAYS);
