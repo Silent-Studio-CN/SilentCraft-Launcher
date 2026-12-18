@@ -322,16 +322,12 @@ public final class Decorator {
     ///
     /// @param edgeToEdge whether the attached stage is maximized under [WindowState]'s policy or full-screen
     private void updateWindowDecoration(boolean edgeToEdge) {
-        // Transparent windows need per-pixel compositing and a large DropShadow.
-        // When transparency is off, keep the custom title bar but use an opaque
-        // stage: this avoids the compositor cost that causes animation stutter.
-        boolean transparentCustom = !nativeDecorationEnabled && !edgeToEdge
-                && Themes.windowTransparentProperty().get();
-        this.customDecoration = transparentCustom;
+        boolean customDecoration = !nativeDecorationEnabled && !edgeToEdge;
+        this.customDecoration = customDecoration;
         applyWindowPadding();
-        shadowContainer.setEffect(transparentCustom
+        shadowContainer.setEffect(customDecoration
                 && SystemInfo.CURRENT_OS != OperatingSystem.WINDOWS ? windowShadow : null);
-        mainWindowPane.setWindowCornersRounded(transparentCustom);
+        mainWindowPane.setWindowCornersRounded(customDecoration);
     }
 
     /// Whether the current window state uses custom shadows.
@@ -820,15 +816,10 @@ public final class Decorator {
 
     /// Returns the preferred style for the configured native-decoration policy and current theme.
     ///
-    /// @return the system style when available and permitted by the policy; otherwise an opaque custom style,
-    ///         or a transparent custom style when window transparency is enabled
+    /// @return the system style when available and permitted by the policy; otherwise the custom transparent style
     private StageStyle preferredStageStyle() {
-        if (nativeDecoration != null && !Themes.windowTransparentProperty().get())
-            return nativeDecoration.style;
-        if (Themes.windowTransparentProperty().get())
-            return StageStyle.TRANSPARENT;
-        // Opaque custom decoration avoids the per-pixel alpha compositing cost.
-        return StageStyle.UNDECORATED;
+        return nativeDecoration != null && !Themes.windowTransparentProperty().get()
+                ? nativeDecoration.style : StageStyle.TRANSPARENT;
     }
 
     /// Replaces the attached stage when transparency requires a different decoration style.
@@ -940,7 +931,7 @@ public final class Decorator {
             }
         }
 
-        if (nativeDecorationEnabled || !Themes.windowTransparentProperty().get()) {
+        if (nativeDecorationEnabled) {
             scene.fillProperty().bind(Themes.colorSchemeProperty().getSurfaceContainer());
         } else {
             scene.fillProperty().unbind();
