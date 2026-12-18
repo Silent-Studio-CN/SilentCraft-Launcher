@@ -39,6 +39,7 @@ public final class SilentStudioDownloadTask extends Task<Void> {
 
     private final List<String> urls;
     private volatile String url;
+    private int candidateIndex;
     private final Path target;
     private final long size;
     private final @Nullable String sha256;
@@ -64,6 +65,7 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         }
         this.urls = List.copyOf(urls);
         this.url = this.urls.get(0);
+        this.candidateIndex = 0;
         this.target = target;
         this.size = size;
         this.sha256 = sha256;
@@ -114,7 +116,20 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         boolean success = false;
         boolean cancelled = false;
         try {
-            long total = size > 0 ? size : contentLength(url);
+            long total = size;
+            if (total <= 0) {
+                // Pick the first candidate that answers a HEAD request; a dead
+                // primary CDN must not block the mirror candidates.
+                for (int i = 0; i < urls.size(); i++) {
+                    long candidateLength = contentLength(urls.get(i));
+                    if (candidateLength > 0) {
+                        candidateIndex = i;
+                        url = urls.get(i);
+                        total = candidateLength;
+                        break;
+                    }
+                }
+            }
 
             if (total <= 0 || total < SMALL_FILE) {
                 downloadWhole(temp);
@@ -136,6 +151,10 @@ public final class SilentStudioDownloadTask extends Task<Void> {
                     throw e;
                 } catch (IOException e) {
                     checkCancelled();
+                    if (candidateIndex + 1 < urls.size()) {
+                        candidateIndex++;
+                        url = urls.get(candidateIndex);
+                    }
                     downloadWhole(temp);
                 }
 
@@ -262,8 +281,8 @@ public final class SilentStudioDownloadTask extends Task<Void> {
 
     private void downloadRange(Path part, long start, long end, AtomicLong downloaded, long total) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-        connection.setConnectTimeout(30_000);
-        connection.setReadTimeout(60_000);
+        connection.setConnectTimeout(10_000);
+        connection.setReadTimeout(15_000);
         connection.setRequestProperty("Range", "bytes=" + start + "-" + end);
         connection.setRequestProperty("User-Agent", "HMCL/3.18");
         connection.setInstanceFollowRedirects(true);
@@ -320,19 +339,21 @@ public final class SilentStudioDownloadTask extends Task<Void> {
         }
     }
 
-    /// Tries every candidate URL in order before failing the task.
+    /// Tries candidate URLs from the current candidate before failing the task.
     private void downloadWhole(Path target) throws IOException {
         IOException last = null;
-        for (String candidate : urls) {
+        for (int i = candidateIndex; i < urls.size(); i++) {
             checkCancelled();
+            candidateIndex = i;
+            url = urls.get(i);
             try {
-                downloadWhole(candidate, target);
+                downloadWhole(url, target);
                 return;
             } catch (CancellationException e) {
                 throw e;
             } catch (IOException e) {
                 last = e;
-                LOG.warning("SilentEngine candidate failed: " + candidate, e);
+                LOG.warning("SilentEngine candidate failed: " + url, e);
             }
         }
         throw last != null ? last : new IOException("No download URL succeeded");
@@ -341,8 +362,8 @@ public final class SilentStudioDownloadTask extends Task<Void> {
     private void downloadWhole(String url, Path target) throws IOException {
         checkCancelled();
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-        connection.setConnectTimeout(30_000);
-        connection.setReadTimeout(60_000);
+        connection.setConnectTimeout(10_000);
+        connection.setReadTimeout(15_000);
         connection.setRequestProperty("User-Agent", "HMCL/3.18");
         connection.setInstanceFollowRedirects(true);
         activeConnections.add(connection);
