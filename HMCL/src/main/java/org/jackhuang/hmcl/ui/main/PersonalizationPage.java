@@ -1145,6 +1145,13 @@ public class PersonalizationPage extends StackPane {
                 });
         themeAppearanceList.getContent().add(windowTransparentButton);
 
+        LineSwitch windowRoundedButton = new LineSwitch();
+        windowRoundedButton.setTitle(i18n("settings.launcher.window_rounded"));
+        windowRoundedButton.setSubtitle(i18n("settings.launcher.window_rounded.description"));
+        windowRoundedButton.setSelected(settings().windowRoundedProperty().get());
+        FXUtils.onChange(windowRoundedButton.selectedProperty(), value -> settings().windowRoundedProperty().set(value));
+        themeAppearanceList.getContent().add(windowRoundedButton);
+
         content.getChildren().addAll(
                 ComponentList.createComponentListTitle(i18n("settings.launcher.appearance")),
                 themeAppearanceList,

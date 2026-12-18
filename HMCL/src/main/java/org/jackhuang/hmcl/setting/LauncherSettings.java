@@ -334,6 +334,15 @@ public final class LauncherSettings extends ObservableSetting implements JsonSch
         return windowTransparent;
     }
 
+    /// Whether the custom launcher window uses rounded corners.
+    @SerializedName("windowRounded")
+    private final BooleanProperty windowRounded = new SimpleBooleanProperty(true);
+
+    /// Returns the window rounded-corner property.
+    public BooleanProperty windowRoundedProperty() {
+        return windowRounded;
+    }
+
     // Background source
 
     /// The launcher background source type.

@@ -243,6 +243,9 @@ public final class Decorator {
         }
     };
 
+    /// Reapplies the corner shape when the rounded-corner setting changes.
+    private final InvalidationListener windowRoundedListener = observable -> stageDecorationListener.invalidated(observable);
+
     /// The direction used by the next title-bar transition.
     private Navigation.NavigationDirection navigationDirection = Navigation.NavigationDirection.START;
 
@@ -262,6 +265,7 @@ public final class Decorator {
         mainWindowPane = new MainWindowPane(this);
         shadowContainer.getChildren().setAll(mainWindowPane);
         root.setCacheHint(CacheHint.SCALE);
+        SettingsManager.settings().windowRoundedProperty().addListener(windowRoundedListener);
         root.setPickOnBounds(true);
         root.setBackground(new Background(new BackgroundFill(Color.TRANSPARENT, null, null)));
         root.getChildren().setAll(shadowContainer);
@@ -327,7 +331,8 @@ public final class Decorator {
         applyWindowPadding();
         shadowContainer.setEffect(customDecoration
                 && SystemInfo.CURRENT_OS != OperatingSystem.WINDOWS ? windowShadow : null);
-        mainWindowPane.setWindowCornersRounded(customDecoration);
+        mainWindowPane.setWindowCornersRounded(customDecoration
+                && SettingsManager.settings().windowRoundedProperty().get());
     }
 
     /// Whether the current window state uses custom shadows.
