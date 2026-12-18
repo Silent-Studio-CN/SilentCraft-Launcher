@@ -24,10 +24,11 @@ import org.jetbrains.annotations.NotNullByDefault;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import static org.jackhuang.hmcl.util.i18n.I18n.i18n;
 
-/// Separate rounded assistant window attached to the right edge of the crash window.
+/// Separate themed assistant window attached to the right edge of the crash window.
 @NotNullByDefault
 public final class ModFixWindow {
     private ModFixWindow() {
@@ -37,44 +38,47 @@ public final class ModFixWindow {
     public static void show(Stage crashWindow, HMCLGameInstance instance, ModMismatchDetector.Mismatch mismatch) {
         Stage panel = new Stage(StageStyle.TRANSPARENT);
         panel.initOwner(crashWindow);
+        panel.setTitle(i18n("game.mod_mismatch.assistant"));
+        panel.setResizable(false);
+        panel.setOnCloseRequest(event -> event.consume());
 
         Label title = new Label(i18n("game.mod_mismatch.assistant"));
-        title.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #e6e6e6;");
-        JFXButton titleClose = new JFXButton("×");
-        titleClose.setStyle("-fx-text-fill: #e6e6e6; -fx-font-size: 15px;");
-        titleClose.setOnAction(event -> panel.close());
-        HBox titleBar = new HBox(title, new javafx.scene.layout.Region(), titleClose);
-        HBox.setHgrow(titleBar.getChildren().get(1), Priority.ALWAYS);
-        titleBar.setAlignment(Pos.CENTER_LEFT);
-        titleBar.setPadding(new Insets(6, 10, 6, 14));
-        titleBar.setStyle("-fx-background-color: #3a3a3a; -fx-background-radius: 10 10 0 0;");
+        title.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -monet-on-surface;");
+        HBox header = new HBox(title);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setPadding(new Insets(12, 14, 0, 15));
 
         Label detection = new Label(i18n("game.mod_mismatch.detected"));
-        detection.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        detection.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: -monet-on-surface;");
         Label detail = new Label(mismatch.conflicts()
                 ? i18n("game.mod_mismatch.conflict", mismatch.mod(), mismatch.dependency(),
                         mismatch.required(), mismatch.current())
                 : i18n("game.mod_mismatch.message", mismatch.mod(), mismatch.dependency(),
                         mismatch.required(), mismatch.current()));
         detail.setWrapText(true);
+        detail.setStyle("-fx-text-fill: -monet-on-surface;");
         Label fix = new Label(i18n("game.mod_mismatch.fix", mismatch.fixTarget()));
         fix.setWrapText(true);
+        fix.setStyle("-fx-text-fill: -monet-on-surface;");
 
         JFXButton install = FXUtils.newRaisedButton(i18n("game.mod_mismatch.install"));
         install.setMaxWidth(Double.MAX_VALUE);
         install.setOnAction(event -> {
             install.setDisable(true);
-            install.setText(i18n("game.vulkan.installing"));
+            install.setText(i18n("game.mod_mismatch.fixing"));
             CompletableFuture.runAsync(() -> ModMismatchDetector.installFix(instance, mismatch))
                     .whenComplete((ignored, throwable) -> Schedulers.javafx().execute(() -> {
                         if (throwable == null) {
-                            Controllers.showToast(i18n("install.success"));
+                            Controllers.showToast(i18n("game.mod_mismatch.fixed", mismatch.fixTarget()));
                             install.setDisable(false);
                             install.setText(i18n("game.mod_mismatch.install"));
                         } else {
+                            Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
+                                    ? throwable.getCause() : throwable;
                             install.setDisable(false);
                             install.setText(i18n("game.mod_mismatch.install"));
-                            Controllers.dialog(throwable.getMessage(), i18n("install.failed"),
+                            Controllers.dialog(cause.getMessage() != null ? cause.getMessage() : cause.toString(),
+                                    i18n("game.mod_mismatch.fix_failed"),
                                     org.jackhuang.hmcl.ui.construct.MessageDialogPane.MessageType.ERROR);
                         }
                     }));
@@ -96,51 +100,46 @@ public final class ModFixWindow {
                     }
                 }
                 Controllers.showToast(i18n("game.mod_mismatch.removed"));
-                panel.close();
+                panel.hide();
             } catch (Exception e) {
                 Controllers.dialog(e.getMessage(), i18n("install.failed"),
                         org.jackhuang.hmcl.ui.construct.MessageDialogPane.MessageType.ERROR);
             }
         });
 
-        JFXButton close = new JFXButton(i18n("button.close"));
-        close.setMaxWidth(Double.MAX_VALUE);
-        close.setStyle("-fx-background-color: -monet-surface-variant; -fx-text-fill: -monet-on-surface;");
-        close.setOnAction(event -> panel.close());
-
-        VBox body = new VBox(12, detection, detail, fix, install, remove, close);
-        body.setPadding(new Insets(16));
+        VBox body = new VBox(12, detection, detail, fix, install, remove);
+        body.setPadding(new Insets(8, 16, 16, 16));
         body.setStyle("-fx-background-color: -monet-surface; -fx-background-radius: 0 0 10 10;");
         VBox.setVgrow(fix, Priority.ALWAYS);
 
-        VBox card = new VBox(titleBar, body);
-        card.setStyle("-fx-background-radius: 10; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 14, 0.2, 0, 4);");
+        VBox card = new VBox(header, body);
+        card.setStyle("-fx-background-color: -monet-surface; -fx-background-radius: 10; "
+                + "-fx-border-color: -monet-outline-variant; -fx-border-radius: 10; -fx-border-width: 1;");
 
         StackPane root = new StackPane(card);
-        root.setPadding(new Insets(10));
+        root.setPadding(new Insets(1));
         root.setStyle("-fx-background-color: transparent;");
 
-        Scene scene = new Scene(root, 340, crashWindow.getHeight());
+        Scene scene = new Scene(root, 340, 330);
         scene.setFill(Color.TRANSPARENT);
         StyleSheets.init(scene);
         panel.setScene(scene);
-        position(panel, crashWindow);
 
         ChangeListener<Number> follow = (observable, oldValue, newValue) -> position(panel, crashWindow);
         crashWindow.xProperty().addListener(follow);
         crashWindow.yProperty().addListener(follow);
         crashWindow.widthProperty().addListener(follow);
         crashWindow.heightProperty().addListener(follow);
-        crashWindow.setOnHidden(event -> panel.close());
+        crashWindow.setOnHidden(event -> panel.hide());
 
-        panel.setOnShown(event -> panel.setHeight(crashWindow.getHeight()));
+        panel.setOnShown(event -> position(panel, crashWindow));
         panel.show();
+        position(panel, crashWindow);
     }
 
-    /// Places the assistant flush against the crash window's right edge.
+    /// Places the compact assistant beside the crash window, vertically centered.
     private static void position(Stage panel, Stage crashWindow) {
-        panel.setX(crashWindow.getX() + crashWindow.getWidth() - 8);
-        panel.setY(crashWindow.getY());
-        panel.setHeight(crashWindow.getHeight());
+        panel.setX(crashWindow.getX() + crashWindow.getWidth() + 10);
+        panel.setY(crashWindow.getY() + Math.max(0, (crashWindow.getHeight() - panel.getHeight()) / 2));
     }
 }
